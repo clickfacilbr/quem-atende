@@ -1,0 +1,220 @@
+'use strict';
+// Endereço do Google Script (não é segredo: sem a chave de acesso ele não responde).
+const URL_PADRAO = 'https://script.google.com/macros/s/AKfycbz7YIFaw0sMZ-Yrwdep45e5dnTzPMtfUlcsYZLEFPUbqNvbvkhP5fS8ZwuxCzl3XTII/exec';
+
+const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+const $ = id => document.getElementById(id);
+const ler = (k, p) => { try { return JSON.parse(localStorage.getItem(k)) ?? p; } catch { return p; } };
+const gravar = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function el(tag, props, ...filhos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+}
+
+// Item: {id, nome, tel, obs, cidades:["Campinas/SP"], u: data da alteração, x: excluído}
+let itens = ler('qa_itens', {});
+let pendentes = ler('qa_pend', {});
+let cfg = ler('qa_cfg', { url: '', chave: '' });
+let municipios = ler('qa_mun', []);
+let editando = null, cidadesForm = [];
+
+const ativos = () => Object.values(itens).filter(d => !d.x).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+const nomeCidade = c => c.slice(0, -3);
+const guardar = () => { gravar('qa_itens', itens); gravar('qa_pend', pendentes); };
+
+/* ---------- Consulta ---------- */
+function cartao(d, editar) {
+  const c = el('div', { className: 'card' }, el('h3', { textContent: d.nome }));
+  c.append(el('div', { className: 'mut', textContent: d.cidades.join(', ') }));
+  if (d.obs) c.append(el('div', { textContent: d.obs }));
+  const row = el('div', { className: 'row' });
+  let n = d.tel.replace(/\D/g, '');
+  if (n.length >= 10) {
+    if (n.length <= 11) n = '55' + n;
+    row.append(el('a', { className: 'wa', href: 'https://wa.me/' + n, target: '_blank', rel: 'noopener', textContent: 'WhatsApp' }));
+  }
+  if (editar) row.append(el('button', { className: 'sec', textContent: 'Editar', onclick: () => abrirForm(d) }));
+  c.append(row);
+  return c;
+}
+
+function consultar() {
+  const out = $('resultado'), q = norm($('busca').value);
+  out.replaceChildren();
+  if (q.length < 2) {
+    if (!ativos().length) out.append(el('p', { className: 'mut', textContent: 'Comece cadastrando seus distribuidores na aba Distribuidores.' }));
+    return;
+  }
+  const todas = [...new Set([...municipios, ...ativos().flatMap(d => d.cidades)])];
+  let achadas = todas.filter(c => norm(nomeCidade(c)) === q || norm(c) === q);
+  if (achadas.length === 1) {
+    const cidade = achadas[0], ds = ativos().filter(d => d.cidades.includes(cidade));
+    out.append(el('p', {}, ds.length
+      ? `${ds.length === 1 ? '1 distribuidor atende' : ds.length + ' distribuidores atendem'} ${cidade}:`
+      : `Nenhum distribuidor cadastrado atende ${cidade}.`));
+    ds.forEach(d => out.append(cartao(d, false)));
+  }
+  const exata = achadas.length === 1 ? achadas[0] : null;
+  const conta = c => ativos().filter(d => d.cidades.includes(c)).length;
+  const outras = todas.filter(c => c !== exata && norm(c).includes(q))
+    .sort((a, b) => achadas.includes(b) - achadas.includes(a) || conta(b) - conta(a) || norm(a).indexOf(q) - norm(b).indexOf(q) || a.localeCompare(b, 'pt-BR')).slice(0, 12);
+  if (outras.length) {
+    out.append(el('p', { className: 'mut', textContent: exata ? 'Outras cidades parecidas:' : 'Escolha a cidade:' }));
+    outras.forEach(c => out.append(el('button', { className: 'op', onclick: () => { $('busca').value = c; consultar(); } },
+      el('span', { textContent: c }), el('span', { className: 'mut', textContent: conta(c) ? conta(c) + ' atende' + (conta(c) > 1 ? 'm' : '') : 'ninguém' }))));
+  } else if (!exata) out.append(el('p', { textContent: 'Cidade não encontrada. Confira a escrita.' }));
+}
+
+/* ---------- Distribuidores ---------- */
+function listar() {
+  const q = norm($('filtro').value), ds = ativos();
+  $('total').textContent = ds.length + (ds.length === 1 ? ' cadastrado' : ' cadastrados');
+  $('itens').replaceChildren(...ds.filter(d => norm(d.nome).includes(q)).map(d => cartao(d, true)));
+}
+const desenhar = () => { consultar(); listar(); };
+
+function abrirForm(d) {
+  editando = d || null;
+  cidadesForm = d ? [...d.cidades] : [];
+  $('formTitulo').textContent = d ? 'Editar distribuidor' : 'Novo distribuidor';
+  $('fNome').value = d ? d.nome : '';
+  $('fTel').value = d ? d.tel : '';
+  $('fObs').value = d ? d.obs : '';
+  $('fCidade').value = '';
+  $('fErro').textContent = '';
+  $('bExcluir').hidden = !d;
+  chips();
+  $('dForm').showModal();
+}
+function chips() {
+  $('chips').replaceChildren(...cidadesForm.map(c => el('span', { className: 'chip' }, c,
+    el('button', { type: 'button', textContent: '×', ariaLabel: 'Remover ' + c, onclick: () => { cidadesForm = cidadesForm.filter(x => x !== c); chips(); } }))));
+}
+function incluirCidades() {
+  const ruins = [];
+  for (const bruto of $('fCidade').value.split(/[,;\n]+/)) {
+    let t = bruto.trim(), uf = $('fUF').value;
+    if (!t) continue;
+    const m = t.match(/^(.*?)\s*(?:\/|\s-\s)\s*([a-z]{2})$/i);
+    if (m && UFS.includes(m[2].toUpperCase())) { t = m[1]; uf = m[2].toUpperCase(); }
+    let cidade = t + '/' + uf;
+    if (municipios.length) {
+      cidade = municipios.find(x => x.endsWith('/' + uf) && norm(nomeCidade(x)) === norm(t));
+      if (!cidade) { ruins.push(t); continue; }
+    }
+    if (!cidadesForm.includes(cidade)) cidadesForm.push(cidade);
+  }
+  $('fCidade').value = ruins.join(', ');
+  $('fErro').textContent = ruins.length ? `Não encontrei em ${$('fUF').value}: ${ruins.join(', ')}. Confira a escrita e o estado.` : '';
+  chips();
+  return !ruins.length;
+}
+function sugestoes() {
+  const uf = '/' + $('fUF').value;
+  $('dl').replaceChildren(...municipios.filter(c => c.endsWith(uf)).map(c => el('option', { value: nomeCidade(c) })));
+}
+function salvarItem(d) {
+  d.u = Math.max(Date.now(), ((itens[d.id] || {}).u || 0) + 1);
+  itens[d.id] = d;
+  pendentes[d.id] = d.u;
+  guardar();
+  desenhar();
+  sincronizar();
+}
+
+/* ---------- Sincronização ---------- */
+let rodando = false, denovo = false;
+async function sincronizar() {
+  const url = cfg.url || URL_PADRAO;
+  if (!url || !cfg.chave) { $('estado').textContent = 'Só neste aparelho'; return false; }
+  if (rodando) { denovo = true; return false; }
+  rodando = true;
+  $('estado').textContent = 'Sincronizando…';
+  let ok = false;
+  try {
+    const enviados = { ...pendentes };
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ chave: cfg.chave, itens: Object.keys(enviados).map(id => itens[id]) }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.erro || 'Erro no Google Script');
+    for (const id in enviados) if (pendentes[id] === enviados[id]) delete pendentes[id];
+    for (const d of j.itens) if (!pendentes[d.id]) itens[d.id] = d;
+    guardar();
+    desenhar();
+    $('estado').textContent = 'Sincronizado';
+    $('cErro').textContent = '';
+    ok = true;
+  } catch (e) {
+    $('estado').textContent = navigator.onLine ? 'Falha ao sincronizar' : 'Sem internet';
+    $('cErro').textContent = e.message === 'Chave incorreta' ? 'Chave de acesso incorreta.' : 'Não consegui sincronizar. Confira o endereço, a chave e a internet.';
+  }
+  rodando = false;
+  if (denovo) { denovo = false; sincronizar(); }
+  return ok;
+}
+
+async function carregarMunicipios() {
+  if (municipios.length) return;
+  try {
+    const r = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado');
+    municipios = (await r.json()).map(m => m['municipio-nome'] + '/' + m['UF-sigla']);
+    gravar('qa_mun', municipios);
+    sugestoes();
+    consultar();
+  } catch { /* sem a lista do IBGE, o app aceita a cidade como foi digitada */ }
+}
+
+/* ---------- Eventos ---------- */
+function aba(nome) {
+  for (const n of ['consultar', 'lista']) $(n).hidden = n !== nome;
+  $('nConsultar').classList.toggle('on', nome === 'consultar');
+  $('nLista').classList.toggle('on', nome === 'lista');
+}
+$('nConsultar').onclick = () => aba('consultar');
+$('nLista').onclick = () => aba('lista');
+$('busca').oninput = consultar;
+$('filtro').oninput = listar;
+$('bNovo').onclick = () => abrirForm();
+$('bAdd').onclick = incluirCidades;
+$('fCidade').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); incluirCidades(); } };
+$('fUF').append(...UFS.map(u => el('option', { textContent: u })));
+$('fUF').value = ler('qa_uf', 'SP');
+$('fUF').onchange = () => { gravar('qa_uf', $('fUF').value); sugestoes(); };
+document.querySelectorAll('[data-fecha]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('form').onsubmit = e => {
+  e.preventDefault();
+  if (!incluirCidades()) return;
+  if (!cidadesForm.length) { $('fErro').textContent = 'Inclua pelo menos uma cidade.'; return; }
+  const nome = $('fNome').value.trim();
+  if (!nome) return;
+  $('dForm').close();
+  salvarItem({ id: editando ? editando.id : crypto.randomUUID(), nome, tel: $('fTel').value.trim(), obs: $('fObs').value.trim(),
+    cidades: cidadesForm.sort((a, b) => a.localeCompare(b, 'pt-BR')) });
+};
+$('bExcluir').onclick = () => {
+  if (!confirm(`Excluir ${editando.nome}?`)) return;
+  $('dForm').close();
+  salvarItem({ ...editando, x: true });
+};
+$('bConfig').onclick = () => { $('cUrl').value = cfg.url || URL_PADRAO; $('cChave').value = cfg.chave; $('cErro').textContent = ''; $('dConfig').showModal(); };
+$('config').onsubmit = async e => {
+  e.preventDefault();
+  cfg = { url: $('cUrl').value.trim(), chave: $('cChave').value.trim() };
+  gravar('qa_cfg', cfg);
+  // Reenvia tudo: ao conectar (ou trocar) a planilha, nada deste aparelho fica para trás.
+  for (const id in itens) pendentes[id] = itens[id].u;
+  guardar();
+  if (await sincronizar()) $('dConfig').close();
+};
+let convite;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); convite = e; $('bInstalar').hidden = false; });
+$('bInstalar').onclick = () => { convite.prompt(); $('bInstalar').hidden = true; };
+addEventListener('online', sincronizar);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+sugestoes();
+desenhar();
+sincronizar();
+carregarMunicipios();
