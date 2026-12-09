@@ -32,7 +32,8 @@ label{display:block;font-weight:600;margin:16px 0 4px}
 button.mini{padding:6px 10px;font-size:14px}
 .painel{border:1px solid var(--ln);border-radius:8px;margin-top:10px;padding:10px 12px}
 .painel summary{cursor:pointer;padding:2px 0}
-.painel .bts{display:flex;gap:8px;margin:8px 0}
+.painel .bts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+button.del{background:none;color:var(--red)}
 .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:0 10px}
 label.marca{display:flex;align-items:center;gap:8px;font-weight:400;margin:0;padding:6px 0;font-size:15px}
 label.marca input{width:20px;height:20px;flex:none;accent-color:var(--ac)}
@@ -52,8 +53,8 @@ label.marca input{width:20px;height:20px;flex:none;accent-color:var(--ac)}
     <div class="mut">Pode colar várias separadas por vírgula. Para outro estado, troque o estado e inclua as cidades dele.</div>
     <div id="regiao" hidden>
       <label for="fReg">Ou inclua uma região inteira</label>
-      <div class="linha"><select id="fReg" style="flex:1;width:auto;min-width:0"></select><button type="button" class="sec" id="bReg">Incluir</button></div>
-      <div class="mut">As cidades da região vêm todas marcadas. <strong>Desmarque as que você não entrega.</strong></div>
+      <select id="fReg" style="width:100%"></select>
+      <div class="mut">Ao escolher, as cidades da região aparecem abaixo, todas marcadas. <strong>Desmarque as que você não entrega.</strong></div>
     </div>
     <p class="erro" id="fErro" role="alert"></p>
     <div id="resumo" class="mut" hidden><span id="nCid"></span> <button type="button" class="sec mini" id="bLimpar">Tirar todas</button></div>
@@ -116,7 +117,10 @@ function chips() {
     const grade = mk('div', { className: 'grade' });
     grade.append(...caixas);
     const bts = mk('div', { className: 'bts' });
-    bts.append(todasBt('Marcar todas', true), todasBt('Desmarcar todas', false));
+    // Escolheu a região errada: tira a região inteira (e as cidades dela) da lista.
+    const tirar = mk('button', { type: 'button', className: 'del mini', textContent: 'Tirar região' });
+    tirar.onclick = () => { paineis = paineis.filter(p => p !== k); cidades = cidades.filter(c => !todas.includes(c)); chips(); };
+    bts.append(todasBt('Marcar todas', true), todasBt('Desmarcar todas', false), tirar);
     d.append(s, bts, grade);
     atualiza();
     return d;
@@ -178,6 +182,9 @@ function incluirRegiao() {
   $('fReg').value = '';
   $('fErro').textContent = '';
   chips();
+  // Leva a pessoa até a lista que acabou de abrir.
+  const i = paineis.findIndex(p => novos.includes(p) || doPainel(p).includes(doPainel(novos[0])[0]));
+  if (i >= 0) $('paineis').children[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function incluir() {
   const ruins = [];
@@ -240,7 +247,7 @@ $('fUF').append(...UFS.map(u => Object.assign(document.createElement('option'), 
 $('fUF').value = 'SC';
 $('fUF').onchange = sugestoes;
 $('bAdd').onclick = incluir;
-$('bReg').onclick = incluirRegiao;
+$('fReg').onchange = incluirRegiao;
 $('fTel').onblur = conferirTel;
 $('fTel').oninput = () => $('fTel').setCustomValidity('');
 $('bLimpar').onclick = () => { if (confirm('Tirar todas as ' + cidades.length + ' cidades da lista?')) { cidades = []; paineis = []; chips(); } };
