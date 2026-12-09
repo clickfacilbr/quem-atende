@@ -29,6 +29,13 @@ label{display:block;font-weight:600;margin:16px 0 4px}
 .botoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.botoes button{flex:1 1 200px}
 .erro{color:var(--red);font-size:14px;margin:6px 0 0;min-height:1.2em}
 .ok h2{margin:0 0 8px;color:var(--ac)}
+button.mini{padding:6px 10px;font-size:14px}
+.painel{border:1px solid var(--ln);border-radius:8px;margin-top:10px;padding:10px 12px}
+.painel summary{cursor:pointer;padding:2px 0}
+.painel .bts{display:flex;gap:8px;margin:8px 0}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:0 10px}
+label.marca{display:flex;align-items:center;gap:8px;font-weight:400;margin:0;padding:6px 0;font-size:15px}
+label.marca input{width:20px;height:20px;flex:none;accent-color:var(--ac)}
 </style>
 </head>
 <body>
@@ -46,10 +53,11 @@ label{display:block;font-weight:600;margin:16px 0 4px}
     <div id="regiao" hidden>
       <label for="fReg">Ou inclua uma região inteira</label>
       <div class="linha"><select id="fReg" style="flex:1;width:auto;min-width:0"></select><button type="button" class="sec" id="bReg">Incluir</button></div>
-      <div class="mut">Depois é só tirar no × as cidades que você não atende.</div>
+      <div class="mut">As cidades da região vêm todas marcadas. <strong>Desmarque as que você não entrega.</strong></div>
     </div>
     <p class="erro" id="fErro" role="alert"></p>
-    <div id="resumo" class="mut" hidden><span id="nCid"></span> <button type="button" class="sec" id="bLimpar" style="padding:6px 10px;font-size:14px">Tirar todas</button></div>
+    <div id="resumo" class="mut" hidden><span id="nCid"></span> <button type="button" class="sec mini" id="bLimpar">Tirar todas</button></div>
+    <div id="paineis"></div>
     <div id="chips"></div>
     <div class="botoes"><button id="bEnviar">Enviar</button><button type="button" class="sec" id="bZap">Enviar e avisar no WhatsApp</button></div>
   </form>
@@ -75,16 +83,67 @@ let token = localStorage.getItem('qaf_token');
 if (!token) { token = crypto.randomUUID(); localStorage.setItem('qaf_token', token); }
 const api = corpo => fetch(API, { method: 'POST', body: JSON.stringify({ token, ...corpo }) }).then(r => r.json());
 
+// Regiões abertas viram listas de marcar (ex.: "meso:SC:Vale do Itajaí"); o resto aparece como etiqueta.
+let paineis = [];
+const mk = (tag, props) => Object.assign(document.createElement(tag), props);
+const doPainel = k => { const [tipo, uf, nome] = k.split(':'); return regioes.filter(m => m.uf === uf && m[tipo] === nome).map(m => m.c); };
+const ordenar = l => [...l].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+function resumo() {
+  $('resumo').hidden = cidades.length < 10;
+  $('nCid').textContent = cidades.length + ' cidades incluídas.';
+}
 function chips() {
-  $('chips').replaceChildren(...cidades.map(c => {
-    const x = Object.assign(document.createElement('button'), { type: 'button', textContent: '×', ariaLabel: 'Remover ' + c });
+  const nosPaineis = new Set(paineis.flatMap(doPainel));
+  $('paineis').replaceChildren(...paineis.map(k => {
+    const todas = ordenar(doPainel(k)), nome = k.split(':')[2];
+    const conta = mk('span', { className: 'mut' });
+    const atualiza = () => { conta.textContent = ` ${todas.filter(c => cidades.includes(c)).length} de ${todas.length} marcadas`; resumo(); };
+    const caixas = todas.map(c => {
+      const cb = mk('input', { type: 'checkbox', checked: cidades.includes(c) });
+      cb.onchange = () => { cidades = cb.checked ? [...new Set([...cidades, c])] : cidades.filter(y => y !== c); atualiza(); };
+      const l = mk('label', { className: 'marca' });
+      l.append(cb, nomeCidade(c));
+      return l;
+    });
+    const todasBt = (texto, marcar) => {
+      const b = mk('button', { type: 'button', className: 'sec mini', textContent: texto });
+      b.onclick = () => { cidades = marcar ? [...new Set([...cidades, ...todas])] : cidades.filter(c => !todas.includes(c)); caixas.forEach(l => l.firstChild.checked = marcar); atualiza(); };
+      return b;
+    };
+    const d = mk('details', { className: 'painel', open: true });
+    const s = mk('summary');
+    s.append(mk('strong', { textContent: nome }), conta);
+    const grade = mk('div', { className: 'grade' });
+    grade.append(...caixas);
+    const bts = mk('div', { className: 'bts' });
+    bts.append(todasBt('Marcar todas', true), todasBt('Desmarcar todas', false));
+    d.append(s, bts, grade);
+    atualiza();
+    return d;
+  }));
+  $('chips').replaceChildren(...cidades.filter(c => !nosPaineis.has(c)).map(c => {
+    const x = mk('button', { type: 'button', textContent: '×', ariaLabel: 'Remover ' + c });
     x.onclick = () => { cidades = cidades.filter(y => y !== c); chips(); };
-    const s = Object.assign(document.createElement('span'), { className: 'chip' });
+    const s = mk('span', { className: 'chip' });
     s.append(c, x);
     return s;
   }));
-  $('resumo').hidden = cidades.length < 10;
-  $('nCid').textContent = cidades.length + ' cidades incluídas.';
+  resumo();
+}
+// Ao reabrir um cadastro: região com metade ou mais das cidades marcadas volta como lista de marcar.
+function montarPaineis() {
+  if (!regioes.length || !cidades.length) return;
+  const tem = new Set(cidades), vistos = new Set();
+  for (const tipo of ['meso', 'micro']) {
+    for (const m of regioes) {
+      const k = `${tipo}:${m.uf}:${m[tipo]}`;
+      if (!tem.has(m.c) || vistos.has(k) || paineis.includes(k)) continue;
+      vistos.add(k);
+      const l = doPainel(k);
+      if (l.length >= 3 && l.filter(c => tem.has(c)).length * 2 >= l.length && !paineis.some(p => p.startsWith('meso:') && l.every(c => doPainel(p).includes(c)))) paineis.push(k);
+    }
+  }
+  chips();
 }
 // Regiões do IBGE: mesorregião (ex.: Vale do Itajaí) e, dentro dela, as microrregiões (ex.: Blumenau).
 function sugestoes() {
@@ -107,8 +166,15 @@ function incluirRegiao() {
   const v = $('fReg').value, uf = $('fUF').value;
   if (!v) return;
   const [tipo, nome] = [v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)];
-  const novas = regioes.filter(m => m.uf === uf && (v === 'uf' || m[tipo] === nome)).map(m => m.c);
-  cidades = [...new Set([...cidades, ...novas])];
+  // Estado inteiro abre uma lista por região grande; região grande engole as pequenas que já estavam abertas.
+  const novos = v === 'uf' ? [...new Set(regioes.filter(m => m.uf === uf).map(m => `meso:${uf}:${m.meso}`))] : [`${tipo}:${uf}:${nome}`];
+  for (const k of novos) {
+    const l = doPainel(k);
+    cidades = [...new Set([...cidades, ...l])];
+    if (paineis.includes(k) || paineis.some(p => p.startsWith('meso:') && l.every(c => doPainel(p).includes(c)))) continue;
+    if (k.startsWith('meso:')) paineis = paineis.filter(p => !(p.startsWith('micro:') && doPainel(p).every(c => l.includes(c))));
+    paineis.push(k);
+  }
   $('fReg').value = '';
   $('fErro').textContent = '';
   chips();
@@ -177,7 +243,7 @@ $('bAdd').onclick = incluir;
 $('bReg').onclick = incluirRegiao;
 $('fTel').onblur = conferirTel;
 $('fTel').oninput = () => $('fTel').setCustomValidity('');
-$('bLimpar').onclick = () => { if (confirm('Tirar todas as ' + cidades.length + ' cidades da lista?')) { cidades = []; chips(); } };
+$('bLimpar').onclick = () => { if (confirm('Tirar todas as ' + cidades.length + ' cidades da lista?')) { cidades = []; paineis = []; chips(); } };
 $('fCidade').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } };
 $('form').onsubmit = e => { e.preventDefault(); enviar(false); };
 $('bZap').onclick = () => enviar(true);
@@ -188,6 +254,7 @@ fetch('https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivel
     regioes = l.map(m => ({ c: m['municipio-nome'] + '/' + m['UF-sigla'], uf: m['UF-sigla'], meso: m['mesorregiao-nome'], micro: m['microrregiao-nome'] }));
     municipios = regioes.map(m => m.c);
     sugestoes();
+    montarPaineis();
   }).catch(() => {});
 api({ acao: 'meu' }).then(j => {
   if (j.ok && j.item) {
@@ -197,7 +264,9 @@ api({ acao: 'meu' }).then(j => {
     const uf = (cidades[0] || '').slice(-2);
     if (UFS.includes(uf)) $('fUF').value = uf;
     $('intro').textContent = 'Este é o seu cadastro. Altere o que precisar e envie de novo.';
+    sugestoes();
     chips();
+    montarPaineis();
   }
 }).catch(() => {}).finally(() => { $('carregando').hidden = true; $('form').hidden = false; });
 </script>
