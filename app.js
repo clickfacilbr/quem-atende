@@ -31,7 +31,7 @@ function cartao(d, editar, dups = [], consulta = null) {
     consulta && consulta.prox ? el('span', { className: 'selo vez', textContent: 'Próximo da vez' }) : '',
     d.aviso ? el('span', { className: 'selo', textContent: d.aviso }) : '',
     dups.length ? el('span', { className: 'selo dup', textContent: 'Possível duplicado' }) : ''));
-  c.append(el('div', { className: 'mut', textContent: d.cidades.join(', ') }));
+  c.append(resumoCidades(d.cidades));
   if (d.ind) c.append(el('div', { className: 'mut', textContent: `Indicado ${d.ind === 1 ? '1 vez' : d.ind + ' vezes'} · última em ${dataCurta(d.ui)}` }));
   if (d.obs) c.append(el('div', { textContent: d.obs }));
   const row = el('div', { className: 'row' });
@@ -49,6 +49,31 @@ function cartao(d, editar, dups = [], consulta = null) {
   }
   c.append(row);
   return c;
+}
+
+// Cidades agrupadas pela região do IBGE: "Vale do Itajaí — 53 de 54 · não atende: Doutor Pedrinho".
+// A lista completa continua a um clique, em "Ver todas as cidades".
+function resumoCidades(cs) {
+  const caixa = el('div', { className: 'mut' });
+  if (!Object.keys(regiaoDe).length) { caixa.textContent = cs.join(', '); return caixa; }
+  const ufs = new Set(cs.map(c => c.slice(-2)));
+  const nomes = l => l.length > 8 ? l.slice(0, 8).map(nomeCidade).join(', ') + ` e mais ${l.length - 8}` : l.map(nomeCidade).join(', ');
+  const grupos = {};
+  for (const c of cs) { const k = (regiaoDe[c] || 'Outras') + '|' + c.slice(-2); (grupos[k] = grupos[k] || []).push(c); }
+  const linhas = Object.keys(grupos).sort((a, b) => grupos[b].length - grupos[a].length || a.localeCompare(b, 'pt-BR')).map(k => {
+    const [reg, uf] = k.split('|'), tem = grupos[k];
+    const todas = reg === 'Outras' ? tem : municipios.filter(c => c.endsWith('/' + uf) && regiaoDe[c] === reg);
+    const fora = todas.filter(c => !tem.includes(c));
+    const titulo = reg + (ufs.size > 1 ? '/' + uf : '');
+    let txt;
+    if (!fora.length) txt = reg === 'Outras' ? nomes(tem) : `todas as ${todas.length}`;
+    else if (tem.length * 2 >= todas.length) txt = `${tem.length} de ${todas.length} · não atende: ${nomes(fora)}`;
+    else txt = `${tem.length} de ${todas.length}: ${nomes(tem)}`;
+    return el('div', {}, el('strong', { textContent: titulo }), ' — ' + txt);
+  });
+  caixa.append(...linhas);
+  if (cs.length > 8) caixa.append(el('details', {}, el('summary', { textContent: `Ver todas as ${cs.length} cidades` }), [...cs].sort((a, b) => a.localeCompare(b, 'pt-BR')).join(', ')));
+  return caixa;
 }
 
 /* ---------- Duplicados (só no admin) ---------- */
