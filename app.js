@@ -75,6 +75,30 @@ function juntar(a, b) {
   salvarItem(junto);
 }
 
+// Mensagem pronta para o varejo: só entra quem tem WhatsApp, senão a indicação não serve para ele.
+function telBonito(t) {
+  let n = t.replace(/\D/g, '');
+  if (n.length >= 12 && n.startsWith('55')) n = n.slice(2);
+  return n.length === 10 || n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, -4)}-${n.slice(-4)}` : '';
+}
+function paraVarejo(cidade, ds) {
+  const com = ds.filter(d => telBonito(d.tel)), sem = ds.length - com.length;
+  const caixa = el('div', { className: 'row', style: 'margin-top:4px' });
+  if (!com.length) {
+    caixa.append(el('span', { className: 'mut', textContent: 'Ninguém aqui tem WhatsApp cadastrado para mandar ao varejo.' }));
+    return caixa;
+  }
+  const texto = `Olá! Em ${nomeCidade(cidade)} quem atende ${com.length > 1 ? 'são estes distribuidores' : 'é este distribuidor'}:\n\n` +
+    com.map(d => `*${d.nome}*\nWhatsApp: ${telBonito(d.tel)}`).join('\n\n');
+  caixa.append(
+    el('a', { className: 'wa', href: 'https://wa.me/?text=' + encodeURIComponent(texto), target: '_blank', rel: 'noopener', textContent: 'Mandar para o varejo' }),
+    el('button', { className: 'sec', textContent: 'Copiar texto', onclick: async e => {
+      try { await navigator.clipboard.writeText(texto); e.target.textContent = 'Copiado!'; setTimeout(() => e.target.textContent = 'Copiar texto', 2000); } catch { /* sem permissão */ }
+    } }));
+  if (sem) caixa.append(el('span', { className: 'mut', textContent: `${sem} sem WhatsApp fica${sem > 1 ? 'm' : ''} de fora.` }));
+  return caixa;
+}
+
 function consultar() {
   const out = $('resultado'), q = norm($('busca').value);
   out.replaceChildren();
@@ -89,6 +113,7 @@ function consultar() {
     out.append(el('p', {}, ds.length
       ? `${ds.length === 1 ? '1 distribuidor atende' : ds.length + ' distribuidores atendem'} ${cidade}:`
       : `Nenhum distribuidor cadastrado atende ${cidade}.`));
+    if (ds.length) out.append(paraVarejo(cidade, ds));
     ds.forEach(d => out.append(cartao(d, false)));
   }
   const exata = achadas.length === 1 ? achadas[0] : null;
