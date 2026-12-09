@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14532d">
 <title>Quem Atende</title>
+<script>
+// Sem a chave salva neste aparelho, vai para o formulário dos distribuidores.
+// Para entrar num aparelho novo, abra este endereço com #entrar no final.
+try {
+  if (location.hash !== '#entrar' && !(JSON.parse(localStorage.getItem('qa_cfg')) || {}).chave)
+    location.replace('https://clickfacilbr.github.io/lista-de-cidades/');
+} catch (e) { location.replace('https://clickfacilbr.github.io/lista-de-cidades/'); }
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">

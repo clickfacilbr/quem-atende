@@ -216,7 +216,10 @@ $('config').onsubmit = async e => {
   // Reenvia tudo: ao conectar (ou trocar) a planilha, nada deste aparelho fica para trás.
   for (const id in itens) pendentes[id] = itens[id].u;
   guardar();
-  if (await sincronizar()) $('dConfig').close();
+  if (await sincronizar()) {
+    $('dConfig').close();
+    if (location.hash === '#entrar') history.replaceState(null, '', location.pathname);
+  }
 };
 let convite;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); convite = e; $('bInstalar').hidden = false; });
@@ -229,3 +232,4 @@ sugestoes();
 desenhar();
 sincronizar();
 carregarMunicipios();
+if (location.hash === '#entrar' && !cfg.chave) $('bConfig').click();
