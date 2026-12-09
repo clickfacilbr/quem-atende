@@ -65,8 +65,14 @@ dialog h2{margin:0}
     <input id="filtro" type="search" autocomplete="off">
     <div id="itens"></div>
   </section>
+  <section id="falta" hidden>
+    <label for="sUF">Cidades sem nenhum distribuidor no estado</label>
+    <select id="sUF" style="width:110px"></select>
+    <p id="fResumo"></p>
+    <div id="fGrupos"></div>
+  </section>
 </main>
-<nav><button id="nConsultar" class="on">Consultar cidade</button><button id="nLista">Distribuidores</button></nav>
+<nav><button id="nConsultar" class="on">Consultar cidade</button><button id="nLista">Distribuidores</button><button id="nFalta">Sem atendimento</button></nav>
 
 <dialog id="dForm"><form id="form">
   <h2 id="formTitulo"></h2>

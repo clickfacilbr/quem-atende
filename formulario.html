@@ -43,7 +43,13 @@ label{display:block;font-weight:600;margin:16px 0 4px}
     <div class="linha"><select id="fUF" aria-label="Estado"></select><input id="fCidade" list="dl" autocomplete="off" placeholder="Ex.: Florianópolis, São José"><button type="button" class="sec" id="bAdd">Incluir</button></div>
     <datalist id="dl"></datalist>
     <div class="mut">Pode colar várias separadas por vírgula. Para outro estado, troque o estado e inclua as cidades dele.</div>
+    <div id="regiao" hidden>
+      <label for="fReg">Ou inclua uma região inteira</label>
+      <div class="linha"><select id="fReg" style="flex:1;width:auto;min-width:0"></select><button type="button" class="sec" id="bReg">Incluir</button></div>
+      <div class="mut">Depois é só tirar no × as cidades que você não atende.</div>
+    </div>
     <p class="erro" id="fErro" role="alert"></p>
+    <div id="resumo" class="mut" hidden><span id="nCid"></span> <button type="button" class="sec" id="bLimpar" style="padding:6px 10px;font-size:14px">Tirar todas</button></div>
     <div id="chips"></div>
     <div class="botoes"><button id="bEnviar">Enviar</button><button type="button" class="sec" id="bZap">Enviar e avisar no WhatsApp</button></div>
   </form>
@@ -62,7 +68,7 @@ const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR R
 const $ = id => document.getElementById(id);
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const nomeCidade = c => c.slice(0, -3);
-let municipios = [], cidades = [];
+let municipios = [], regioes = [], cidades = [];
 
 // O aparelho guarda um código só dele: é assim que o mesmo link reabre o próprio cadastro.
 let token = localStorage.getItem('qaf_token');
@@ -77,10 +83,35 @@ function chips() {
     s.append(c, x);
     return s;
   }));
+  $('resumo').hidden = cidades.length < 10;
+  $('nCid').textContent = cidades.length + ' cidades incluídas.';
 }
+// Regiões do IBGE: mesorregião (ex.: Vale do Itajaí) e, dentro dela, as microrregiões (ex.: Blumenau).
 function sugestoes() {
-  const uf = '/' + $('fUF').value;
-  $('dl').replaceChildren(...municipios.filter(c => c.endsWith(uf)).map(c => Object.assign(document.createElement('option'), { value: nomeCidade(c) })));
+  const uf = $('fUF').value, doUF = regioes.filter(m => m.uf === uf);
+  $('dl').replaceChildren(...municipios.filter(c => c.endsWith('/' + uf)).map(c => Object.assign(document.createElement('option'), { value: nomeCidade(c) })));
+  const op = (texto, valor) => Object.assign(document.createElement('option'), { textContent: texto, value: valor });
+  const conta = f => doUF.filter(f).length;
+  const grupos = {};
+  for (const m of doUF) (grupos[m.meso] = grupos[m.meso] || new Set()).add(m.micro);
+  $('fReg').replaceChildren(op('Escolha uma região de ' + uf, ''), op(`Todo o estado ${uf} (${doUF.length} cidades)`, 'uf'),
+    ...Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(meso => {
+      const g = Object.assign(document.createElement('optgroup'), { label: meso });
+      g.append(op(`Toda a região ${meso} (${conta(m => m.meso === meso)})`, 'meso:' + meso),
+        ...[...grupos[meso]].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(mi => op(`${mi} e arredores (${conta(m => m.micro === mi)})`, 'micro:' + mi)));
+      return g;
+    }));
+  $('regiao').hidden = !doUF.length;
+}
+function incluirRegiao() {
+  const v = $('fReg').value, uf = $('fUF').value;
+  if (!v) return;
+  const [tipo, nome] = [v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)];
+  const novas = regioes.filter(m => m.uf === uf && (v === 'uf' || m[tipo] === nome)).map(m => m.c);
+  cidades = [...new Set([...cidades, ...novas])];
+  $('fReg').value = '';
+  $('fErro').textContent = '';
+  chips();
 }
 function incluir() {
   const ruins = [];
@@ -130,13 +161,19 @@ $('fUF').append(...UFS.map(u => Object.assign(document.createElement('option'), 
 $('fUF').value = 'SC';
 $('fUF').onchange = sugestoes;
 $('bAdd').onclick = incluir;
+$('bReg').onclick = incluirRegiao;
+$('bLimpar').onclick = () => { if (confirm('Tirar todas as ' + cidades.length + ' cidades da lista?')) { cidades = []; chips(); } };
 $('fCidade').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } };
 $('form').onsubmit = e => { e.preventDefault(); enviar(false); };
 $('bZap').onclick = () => enviar(true);
 $('bVoltar').onclick = () => { $('pronto').hidden = true; $('form').hidden = false; $('intro').textContent = 'Este é o seu cadastro. Altere o que precisar e envie de novo.'; };
 
 fetch('https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado')
-  .then(r => r.json()).then(l => { municipios = l.map(m => m['municipio-nome'] + '/' + m['UF-sigla']); sugestoes(); }).catch(() => {});
+  .then(r => r.json()).then(l => {
+    regioes = l.map(m => ({ c: m['municipio-nome'] + '/' + m['UF-sigla'], uf: m['UF-sigla'], meso: m['mesorregiao-nome'], micro: m['microrregiao-nome'] }));
+    municipios = regioes.map(m => m.c);
+    sugestoes();
+  }).catch(() => {});
 api({ acao: 'meu' }).then(j => {
   if (j.ok && j.item) {
     $('fNome').value = j.item.nome;

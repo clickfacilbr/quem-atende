@@ -18,6 +18,7 @@ let itens = ler('qa_itens', {});
 let pendentes = ler('qa_pend', {});
 let cfg = ler('qa_cfg', { url: '', chave: '' });
 let municipios = ler('qa_mun', []);
+let regiaoDe = ler('qa_meso', {}); // "Blumenau/SC" -> "Vale do Itajaí"
 let editando = null, cidadesForm = [];
 
 const ativos = () => Object.values(itens).filter(d => !d.x).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -111,7 +112,23 @@ function listar() {
   $('nLista').textContent = 'Distribuidores' + (avisos ? ` (${avisos} ${avisos === 1 ? 'aviso' : 'avisos'})` : '');
   $('itens').replaceChildren(...ds.filter(d => norm(d.nome).includes(q)).sort((a, b) => pesa(b) - pesa(a)).map(d => cartao(d, true, dups(d.id))));
 }
-const desenhar = () => { consultar(); listar(); };
+/* ---------- Sem atendimento ---------- */
+function faltando() {
+  const uf = $('sUF').value, doUF = municipios.filter(c => c.endsWith('/' + uf));
+  if (!doUF.length) { $('fResumo').textContent = 'A lista de cidades ainda não carregou. Confira a internet.'; $('fGrupos').replaceChildren(); return; }
+  const atendidas = new Set(ativos().flatMap(d => d.cidades));
+  const sem = doUF.filter(c => !atendidas.has(c));
+  $('fResumo').textContent = `${doUF.length - sem.length} de ${doUF.length} cidades de ${uf} têm distribuidor. Faltam ${sem.length}.`;
+  const grupos = {};
+  for (const c of doUF) (grupos[regiaoDe[c] || 'Outras'] = grupos[regiaoDe[c] || 'Outras'] || []).push(c);
+  $('fGrupos').replaceChildren(...Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(r => {
+    const todas = grupos[r], falta = todas.filter(c => !atendidas.has(c)).map(nomeCidade).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    return el('div', { className: 'card' }, el('h3', { textContent: r }),
+      el('div', { className: 'mut', textContent: falta.length ? `${falta.length} de ${todas.length} sem distribuidor` : `Todas as ${todas.length} cidades atendidas` }),
+      falta.length ? el('div', { style: 'margin-top:6px', textContent: falta.join(', ') }) : '');
+  }));
+}
+const desenhar = () => { consultar(); listar(); faltando(); };
 
 function abrirForm(d) {
   editando = d || null;
@@ -193,24 +210,32 @@ async function sincronizar() {
 }
 
 async function carregarMunicipios() {
-  if (municipios.length) return;
+  if (municipios.length && Object.keys(regiaoDe).length) return;
   try {
     const r = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado');
-    municipios = (await r.json()).map(m => m['municipio-nome'] + '/' + m['UF-sigla']);
+    const l = await r.json();
+    municipios = l.map(m => m['municipio-nome'] + '/' + m['UF-sigla']);
+    regiaoDe = Object.fromEntries(l.map((m, i) => [municipios[i], m['mesorregiao-nome']]));
     gravar('qa_mun', municipios);
+    gravar('qa_meso', regiaoDe);
     sugestoes();
-    consultar();
+    desenhar();
   } catch { /* sem a lista do IBGE, o app aceita a cidade como foi digitada */ }
 }
 
 /* ---------- Eventos ---------- */
 function aba(nome) {
-  for (const n of ['consultar', 'lista']) $(n).hidden = n !== nome;
+  for (const n of ['consultar', 'lista', 'falta']) $(n).hidden = n !== nome;
   $('nConsultar').classList.toggle('on', nome === 'consultar');
   $('nLista').classList.toggle('on', nome === 'lista');
+  $('nFalta').classList.toggle('on', nome === 'falta');
 }
 $('nConsultar').onclick = () => aba('consultar');
 $('nLista').onclick = () => aba('lista');
+$('nFalta').onclick = () => aba('falta');
+$('sUF').append(...UFS.map(u => el('option', { textContent: u })));
+$('sUF').value = ler('qa_uf_falta', 'SC');
+$('sUF').onchange = () => { gravar('qa_uf_falta', $('sUF').value); faltando(); };
 $('busca').oninput = consultar;
 $('filtro').oninput = listar;
 $('bNovo').onclick = () => abrirForm();
