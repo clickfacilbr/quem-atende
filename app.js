@@ -181,7 +181,7 @@ $('busca').oninput = consultar;
 $('filtro').oninput = listar;
 $('bNovo').onclick = () => abrirForm();
 $('bLink').onclick = async () => {
-  const link = new URL('formulario.html', location.href).href;
+  const link = 'https://clickfacilbr.github.io/lista-de-cidades/';
   try {
     if (navigator.share) await navigator.share({ title: 'Cidades que você atende', url: link });
     else { await navigator.clipboard.writeText(link); $('bLink').textContent = 'Link copiado!'; setTimeout(() => $('bLink').textContent = 'Link do formulário', 2500); }
