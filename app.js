@@ -26,17 +26,20 @@ const nomeCidade = c => c.slice(0, -3);
 const guardar = () => { gravar('qa_itens', itens); gravar('qa_pend', pendentes); };
 
 /* ---------- Consulta ---------- */
-function cartao(d, editar, dups = []) {
+function cartao(d, editar, dups = [], consulta = null) {
   const c = el('div', { className: 'card' }, el('h3', { textContent: d.nome },
+    consulta && consulta.prox ? el('span', { className: 'selo vez', textContent: 'Próximo da vez' }) : '',
     d.aviso ? el('span', { className: 'selo', textContent: d.aviso }) : '',
     dups.length ? el('span', { className: 'selo dup', textContent: 'Possível duplicado' }) : ''));
   c.append(el('div', { className: 'mut', textContent: d.cidades.join(', ') }));
+  if (d.ind) c.append(el('div', { className: 'mut', textContent: `Indicado ${d.ind === 1 ? '1 vez' : d.ind + ' vezes'} · última em ${dataCurta(d.ui)}` }));
   if (d.obs) c.append(el('div', { textContent: d.obs }));
   const row = el('div', { className: 'row' });
   let n = d.tel.replace(/\D/g, '');
   if (n.length >= 10) {
     if (n.length <= 11) n = '55' + n;
     row.append(el('a', { className: 'wa', href: 'https://wa.me/' + n, target: '_blank', rel: 'noopener', textContent: 'WhatsApp' }));
+    if (consulta) row.append(el('button', { className: 'sec', textContent: 'Indicar este', onclick: () => indicar(d, consulta.cidade) }));
   }
   if (editar) row.append(el('button', { className: 'sec', textContent: 'Editar', onclick: () => abrirForm(d) }));
   if (editar && d.aviso) row.append(el('button', { className: 'sec', textContent: 'Marcar como visto', onclick: () => { const v = { ...d }; delete v.aviso; salvarItem(v); } }));
@@ -69,6 +72,7 @@ function juntar(a, b) {
   const junto = { ...fica,
     cidades: [...new Set([...fica.cidades, ...sai.cidades])].sort((x, y) => x.localeCompare(y, 'pt-BR')),
     tel: fica.tel || sai.tel,
+    ind: (fica.ind || 0) + (sai.ind || 0), ui: Math.max(fica.ui || 0, sai.ui || 0) || undefined,
     obs: [...new Set([fica.obs, sai.obs].filter(Boolean))].join(' / ') };
   delete junto.aviso;
   salvarItem({ ...sai, x: true });
@@ -81,6 +85,20 @@ function telBonito(t) {
   if (n.length >= 12 && n.startsWith('55')) n = n.slice(2);
   return n.length === 10 || n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, -4)}-${n.slice(-4)}` : '';
 }
+const textoVarejo = (cidade, ds) => `Olá! Em ${nomeCidade(cidade)} quem atende ${ds.length > 1 ? 'são estes distribuidores' : 'é este distribuidor'}:\n\n` +
+  ds.map(d => `*${d.nome}*\nWhatsApp: ${telBonito(d.tel)}`).join('\n\n');
+
+/* ---------- Rodízio ---------- */
+// Cada indicação fica no próprio cadastro (ind = quantas vezes, ui = quando foi a última) e sincroniza.
+// Próximo da vez = quem tem WhatsApp e está há mais tempo sem indicação (nunca indicado vem primeiro).
+const naFila = ds => ds.filter(d => telBonito(d.tel))
+  .sort((a, b) => (a.ui || 0) - (b.ui || 0) || (a.ind || 0) - (b.ind || 0) || a.nome.localeCompare(b.nome, 'pt-BR'));
+function indicar(d, cidade) {
+  window.open('https://wa.me/?text=' + encodeURIComponent(textoVarejo(cidade, [d])), '_blank', 'noopener');
+  salvarItem({ ...d, ind: (d.ind || 0) + 1, ui: Date.now() });
+}
+const dataCurta = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+
 function paraVarejo(cidade, ds) {
   const com = ds.filter(d => telBonito(d.tel)), sem = ds.length - com.length;
   const caixa = el('div', { className: 'row', style: 'margin-top:4px' });
@@ -88,10 +106,14 @@ function paraVarejo(cidade, ds) {
     caixa.append(el('span', { className: 'mut', textContent: 'Ninguém aqui tem WhatsApp cadastrado para mandar ao varejo.' }));
     return caixa;
   }
-  const texto = `Olá! Em ${nomeCidade(cidade)} quem atende ${com.length > 1 ? 'são estes distribuidores' : 'é este distribuidor'}:\n\n` +
-    com.map(d => `*${d.nome}*\nWhatsApp: ${telBonito(d.tel)}`).join('\n\n');
+  const texto = textoVarejo(cidade, com);
+  if (com.length > 1) {
+    const prox = naFila(com)[0];
+    caixa.append(el('button', { textContent: 'Indicar o próximo da vez: ' + prox.nome, onclick: () => indicar(prox, cidade) }));
+  }
   caixa.append(
-    el('a', { className: 'wa', href: 'https://wa.me/?text=' + encodeURIComponent(texto), target: '_blank', rel: 'noopener', textContent: 'Mandar para o varejo' }),
+    el('a', { className: com.length > 1 ? 'wa sec' : 'wa', href: 'https://wa.me/?text=' + encodeURIComponent(texto), target: '_blank', rel: 'noopener',
+      textContent: com.length > 1 ? 'Mandar todos' : 'Mandar para o varejo' }),
     el('button', { className: 'sec', textContent: 'Copiar texto', onclick: async e => {
       try { await navigator.clipboard.writeText(texto); e.target.textContent = 'Copiado!'; setTimeout(() => e.target.textContent = 'Copiar texto', 2000); } catch { /* sem permissão */ }
     } }));
@@ -114,7 +136,9 @@ function consultar() {
       ? `${ds.length === 1 ? '1 distribuidor atende' : ds.length + ' distribuidores atendem'} ${cidade}:`
       : `Nenhum distribuidor cadastrado atende ${cidade}.`));
     if (ds.length) out.append(paraVarejo(cidade, ds));
-    ds.forEach(d => out.append(cartao(d, false)));
+    // Na consulta, a fila do rodízio dita a ordem; quem não tem WhatsApp vai para o fim.
+    const fila = naFila(ds), prox = fila.length > 1 ? fila[0] : null;
+    [...fila, ...ds.filter(d => !fila.includes(d))].forEach(d => out.append(cartao(d, false, [], { cidade, prox: d === prox })));
   }
   const exata = achadas.length === 1 ? achadas[0] : null;
   const conta = c => ativos().filter(d => d.cidades.includes(c)).length;
