@@ -25,9 +25,10 @@ const nomeCidade = c => c.slice(0, -3);
 const guardar = () => { gravar('qa_itens', itens); gravar('qa_pend', pendentes); };
 
 /* ---------- Consulta ---------- */
-function cartao(d, editar) {
+function cartao(d, editar, dups = []) {
   const c = el('div', { className: 'card' }, el('h3', { textContent: d.nome },
-    d.aviso ? el('span', { className: 'selo', textContent: d.aviso }) : ''));
+    d.aviso ? el('span', { className: 'selo', textContent: d.aviso }) : '',
+    dups.length ? el('span', { className: 'selo dup', textContent: 'Possível duplicado' }) : ''));
   c.append(el('div', { className: 'mut', textContent: d.cidades.join(', ') }));
   if (d.obs) c.append(el('div', { textContent: d.obs }));
   const row = el('div', { className: 'row' });
@@ -38,8 +39,39 @@ function cartao(d, editar) {
   }
   if (editar) row.append(el('button', { className: 'sec', textContent: 'Editar', onclick: () => abrirForm(d) }));
   if (editar && d.aviso) row.append(el('button', { className: 'sec', textContent: 'Marcar como visto', onclick: () => { const v = { ...d }; delete v.aviso; salvarItem(v); } }));
+  if (dups.length) {
+    c.append(el('div', { className: 'mut', textContent: 'Mesmo nome ou WhatsApp de: ' + dups.map(o => o.nome).join(', ') }));
+    dups.forEach(o => row.append(el('button', { className: 'sec', textContent: dups.length > 1 ? 'Juntar com ' + o.nome : 'Juntar', onclick: () => juntar(d, o) })));
+  }
   c.append(row);
   return c;
+}
+
+/* ---------- Duplicados (só no admin) ---------- */
+// Mesmo WhatsApp (últimos 8 dígitos) ou mesmo nome = possível duplicado.
+function duplicados(ds) {
+  const porChave = {}, res = {};
+  for (const d of ds) {
+    const t = d.tel.replace(/\D/g, '');
+    const chaves = ['n' + norm(d.nome)];
+    if (t.length >= 10) chaves.push('t' + t.slice(-8));
+    for (const k of chaves) (porChave[k] = porChave[k] || []).push(d);
+  }
+  for (const grupo of Object.values(porChave)) for (const d of grupo)
+    for (const o of grupo) if (o !== d) (res[d.id] = res[d.id] || new Set()).add(o);
+  return id => [...(res[id] || [])];
+}
+// Fica o cadastro alterado por último (o do aparelho que o distribuidor usa hoje), com as cidades dos dois.
+function juntar(a, b) {
+  const [fica, sai] = a.u >= b.u ? [a, b] : [b, a];
+  if (!confirm(`Juntar os dois cadastros de "${fica.nome}"?\n\nAs cidades dos dois ficam num cadastro só e o outro é apagado.`)) return;
+  const junto = { ...fica,
+    cidades: [...new Set([...fica.cidades, ...sai.cidades])].sort((x, y) => x.localeCompare(y, 'pt-BR')),
+    tel: fica.tel || sai.tel,
+    obs: [...new Set([fica.obs, sai.obs].filter(Boolean))].join(' / ') };
+  delete junto.aviso;
+  salvarItem({ ...sai, x: true });
+  salvarItem(junto);
 }
 
 function consultar() {
@@ -72,10 +104,12 @@ function consultar() {
 /* ---------- Distribuidores ---------- */
 function listar() {
   const q = norm($('filtro').value), ds = ativos();
-  const novos = ds.filter(d => d.aviso).length;
+  const dups = duplicados(ds);
+  const avisos = ds.filter(d => d.aviso || dups(d.id).length).length;
+  const pesa = d => (dups(d.id).length ? 2 : 0) + (d.aviso ? 1 : 0);
   $('total').textContent = ds.length + (ds.length === 1 ? ' cadastrado' : ' cadastrados');
-  $('nLista').textContent = 'Distribuidores' + (novos ? ` (${novos} ${novos === 1 ? 'aviso' : 'avisos'})` : '');
-  $('itens').replaceChildren(...ds.filter(d => norm(d.nome).includes(q)).sort((a, b) => !!b.aviso - !!a.aviso).map(d => cartao(d, true)));
+  $('nLista').textContent = 'Distribuidores' + (avisos ? ` (${avisos} ${avisos === 1 ? 'aviso' : 'avisos'})` : '');
+  $('itens').replaceChildren(...ds.filter(d => norm(d.nome).includes(q)).sort((a, b) => pesa(b) - pesa(a)).map(d => cartao(d, true, dups(d.id))));
 }
 const desenhar = () => { consultar(); listar(); };
 
