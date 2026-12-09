@@ -36,7 +36,8 @@ button.mini{padding:6px 10px;font-size:14px}
 .painel .confirmar{width:100%;margin-top:12px}
 .painel .bts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 button.del{background:none;color:var(--red)}
-.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:0 10px}
+.grade{columns:125px 3;column-gap:10px} /* ordem alfabética descendo cada coluna */
+.grade label.marca{break-inside:avoid}
 label.marca{display:flex;align-items:center;gap:8px;font-weight:400;margin:0;padding:6px 0;font-size:15px}
 label.marca input{width:20px;height:20px;flex:none;accent-color:var(--ac)}
 </style>

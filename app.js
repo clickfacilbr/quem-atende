@@ -53,6 +53,7 @@ function cartao(d, editar, dups = [], consulta = null) {
 
 // Cidades agrupadas pela região do IBGE: "Vale do Itajaí — 53 de 54 · não atende: Doutor Pedrinho".
 // A lista completa continua a um clique, em "Ver todas as cidades".
+const ordenarNomes = l => [...l].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 function resumoCidades(cs) {
   const caixa = el('div', { className: 'mut' });
   if (!Object.keys(regiaoDe).length) { caixa.textContent = cs.join(', '); return caixa; }
@@ -65,14 +66,17 @@ function resumoCidades(cs) {
     const todas = reg === 'Outras' ? tem : municipios.filter(c => c.endsWith('/' + uf) && regiaoDe[c] === reg);
     const fora = todas.filter(c => !tem.includes(c));
     const titulo = reg + (ufs.size > 1 ? '/' + uf : '');
-    let txt;
-    if (!fora.length) txt = reg === 'Outras' ? nomes(tem) : `todas as ${todas.length}`;
+    let txt, jaListou = false;
+    if (!fora.length && reg === 'Outras') { txt = nomes(tem); jaListou = tem.length <= 8; }
+    else if (!fora.length) txt = `todas as ${todas.length}`;
     else if (tem.length * 2 >= todas.length) txt = `${tem.length} de ${todas.length} · não atende: ${nomes(fora)}`;
-    else txt = `${tem.length} de ${todas.length}: ${nomes(tem)}`;
-    return el('div', {}, el('strong', { textContent: titulo }), ' — ' + txt);
+    else { txt = `${tem.length} de ${todas.length}: ${nomes(tem)}`; jaListou = tem.length <= 8; }
+    // Cada região tem o seu "Ver as cidades", para saber de qual região é cada uma.
+    return el('div', { className: 'reg' }, el('strong', { textContent: titulo }), ' — ' + txt,
+      jaListou ? '' : el('details', {}, el('summary', { textContent: `Ver as ${tem.length} cidades` }),
+        ordenarNomes(tem).map(nomeCidade).join(', ')));
   });
   caixa.append(...linhas);
-  if (cs.length > 8) caixa.append(el('details', {}, el('summary', { textContent: `Ver todas as ${cs.length} cidades` }), [...cs].sort((a, b) => a.localeCompare(b, 'pt-BR')).join(', ')));
   return caixa;
 }
 
