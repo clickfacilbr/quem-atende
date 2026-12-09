@@ -31,7 +31,9 @@ label{display:block;font-weight:600;margin:16px 0 4px}
 .ok h2{margin:0 0 8px;color:var(--ac)}
 button.mini{padding:6px 10px;font-size:14px}
 .painel{border:1px solid var(--ln);border-radius:8px;margin-top:10px;padding:10px 12px}
-.painel summary{cursor:pointer;padding:2px 0}
+.painel .titulo{padding:2px 0}
+.painel.ok{background:#f1f8f3;border-color:#9cc8a8}
+.painel .confirmar{width:100%;margin-top:12px}
 .painel .bts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 button.del{background:none;color:var(--red)}
 .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:0 10px}
@@ -54,7 +56,7 @@ label.marca input{width:20px;height:20px;flex:none;accent-color:var(--ac)}
     <div id="regiao" hidden>
       <label for="fReg">Ou inclua uma região inteira</label>
       <select id="fReg" style="width:100%"></select>
-      <div class="mut">Ao escolher, as cidades da região aparecem abaixo, todas marcadas. <strong>Desmarque as que você não entrega.</strong></div>
+      <div class="mut">Ao escolher, as cidades da região aparecem abaixo, todas marcadas. <strong>Desmarque as que você não entrega e clique em Confirmar.</strong></div>
     </div>
     <p class="erro" id="fErro" role="alert"></p>
     <div id="resumo" class="mut" hidden><span id="nCid"></span> <button type="button" class="sec mini" id="bLimpar">Tirar todas</button></div>
@@ -85,7 +87,7 @@ if (!token) { token = crypto.randomUUID(); localStorage.setItem('qaf_token', tok
 const api = corpo => fetch(API, { method: 'POST', body: JSON.stringify({ token, ...corpo }) }).then(r => r.json());
 
 // Regiões abertas viram listas de marcar (ex.: "meso:SC:Vale do Itajaí"); o resto aparece como etiqueta.
-let paineis = [];
+let paineis = [], confirmados = new Set();
 const mk = (tag, props) => Object.assign(document.createElement(tag), props);
 const doPainel = k => { const [tipo, uf, nome] = k.split(':'); return regioes.filter(m => m.uf === uf && m[tipo] === nome).map(m => m.c); };
 const ordenar = l => [...l].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -111,17 +113,39 @@ function chips() {
       b.onclick = () => { cidades = marcar ? [...new Set([...cidades, ...todas])] : cidades.filter(c => !todas.includes(c)); caixas.forEach(l => l.firstChild.checked = marcar); atualiza(); };
       return b;
     };
-    const d = mk('details', { className: 'painel', open: true });
-    const s = mk('summary');
+    const d = mk('div', { className: 'painel' });
+    d.dataset.k = k;
+    const s = mk('div', { className: 'titulo' });
     s.append(mk('strong', { textContent: nome }), conta);
-    const grade = mk('div', { className: 'grade' });
-    grade.append(...caixas);
-    const bts = mk('div', { className: 'bts' });
     // Escolheu a região errada: tira a região inteira (e as cidades dela) da lista.
     const tirar = mk('button', { type: 'button', className: 'del mini', textContent: 'Tirar região' });
-    tirar.onclick = () => { paineis = paineis.filter(p => p !== k); cidades = cidades.filter(c => !todas.includes(c)); chips(); };
+    tirar.onclick = () => { paineis = paineis.filter(p => p !== k); confirmados.delete(k); cidades = cidades.filter(c => !todas.includes(c)); chips(); };
+    const bts = mk('div', { className: 'bts' });
+
+    // Confirmada: vira um resumo curto. Para mexer de novo, "Alterar".
+    if (confirmados.has(k)) {
+      d.classList.add('ok');
+      const fora = todas.filter(c => !cidades.includes(c)).map(nomeCidade);
+      const alterar = mk('button', { type: 'button', className: 'sec mini', textContent: 'Alterar' });
+      alterar.onclick = () => { confirmados.delete(k); chips(); };
+      bts.append(alterar, tirar);
+      d.append(s, mk('div', { className: 'mut', textContent: fora.length ? 'Não atende: ' + fora.join(', ') : 'Atende todas as cidades da região.' }), bts);
+      atualiza();
+      conta.textContent = ` ✓ ${todas.length - fora.length} de ${todas.length} cidades`;
+      return d;
+    }
+
+    const grade = mk('div', { className: 'grade' });
+    grade.append(...caixas);
     bts.append(todasBt('Marcar todas', true), todasBt('Desmarcar todas', false), tirar);
-    d.append(s, bts, grade);
+    const confirmar = mk('button', { type: 'button', className: 'confirmar', textContent: 'Confirmar cidades de ' + nome });
+    confirmar.onclick = () => {
+      if (!todas.some(c => cidades.includes(c))) paineis = paineis.filter(p => p !== k); // nada marcado: a região sai
+      else confirmados.add(k);
+      $('fErro').textContent = '';
+      chips();
+    };
+    d.append(s, bts, grade, confirmar);
     atualiza();
     return d;
   }));
@@ -144,7 +168,7 @@ function montarPaineis() {
       if (!tem.has(m.c) || vistos.has(k) || paineis.includes(k)) continue;
       vistos.add(k);
       const l = doPainel(k);
-      if (l.length >= 3 && l.filter(c => tem.has(c)).length * 2 >= l.length && !paineis.some(p => p.startsWith('meso:') && l.every(c => doPainel(p).includes(c)))) paineis.push(k);
+      if (l.length >= 3 && l.filter(c => tem.has(c)).length * 2 >= l.length && !paineis.some(p => p.startsWith('meso:') && l.every(c => doPainel(p).includes(c)))) { paineis.push(k); confirmados.add(k); }
     }
   }
   chips();
@@ -175,6 +199,7 @@ function incluirRegiao() {
   for (const k of novos) {
     const l = doPainel(k);
     cidades = [...new Set([...cidades, ...l])];
+    for (const p of paineis) if (doPainel(p).some(c => l.includes(c))) confirmados.delete(p); // mexeu nela: confere de novo
     if (paineis.includes(k) || paineis.some(p => p.startsWith('meso:') && l.every(c => doPainel(p).includes(c)))) continue;
     if (k.startsWith('meso:')) paineis = paineis.filter(p => !(p.startsWith('micro:') && doPainel(p).every(c => l.includes(c))));
     paineis.push(k);
@@ -222,6 +247,13 @@ async function enviar(avisar) {
   conferirTel();
   if (!$('form').reportValidity() || !incluir()) return;
   if (!cidades.length) { $('fErro').textContent = 'Inclua pelo menos uma cidade.'; return; }
+  // Só envia depois de conferir cada região aberta.
+  const falta = paineis.find(p => !confirmados.has(p));
+  if (falta) {
+    $('fErro').textContent = `Confira as cidades de ${falta.split(':')[2]} e clique em "Confirmar" antes de enviar.`;
+    document.querySelector(`.painel[data-k="${CSS.escape(falta)}"]`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   const nome = $('fNome').value.trim();
   // Abre a aba do WhatsApp já no clique, para o celular não bloquear depois do envio.
   const zap = avisar ? window.open('', '_blank') : null;
@@ -250,7 +282,7 @@ $('bAdd').onclick = incluir;
 $('fReg').onchange = incluirRegiao;
 $('fTel').onblur = conferirTel;
 $('fTel').oninput = () => $('fTel').setCustomValidity('');
-$('bLimpar').onclick = () => { if (confirm('Tirar todas as ' + cidades.length + ' cidades da lista?')) { cidades = []; paineis = []; chips(); } };
+$('bLimpar').onclick = () => { if (confirm('Tirar todas as ' + cidades.length + ' cidades da lista?')) { cidades = []; paineis = []; confirmados.clear(); chips(); } };
 $('fCidade').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } };
 $('form').onsubmit = e => { e.preventDefault(); enviar(false); };
 $('bZap').onclick = () => enviar(true);
