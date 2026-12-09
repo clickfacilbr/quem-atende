@@ -26,7 +26,8 @@ const guardar = () => { gravar('qa_itens', itens); gravar('qa_pend', pendentes);
 
 /* ---------- Consulta ---------- */
 function cartao(d, editar) {
-  const c = el('div', { className: 'card' }, el('h3', { textContent: d.nome }));
+  const c = el('div', { className: 'card' }, el('h3', { textContent: d.nome },
+    d.aviso ? el('span', { className: 'selo', textContent: d.aviso }) : ''));
   c.append(el('div', { className: 'mut', textContent: d.cidades.join(', ') }));
   if (d.obs) c.append(el('div', { textContent: d.obs }));
   const row = el('div', { className: 'row' });
@@ -36,6 +37,7 @@ function cartao(d, editar) {
     row.append(el('a', { className: 'wa', href: 'https://wa.me/' + n, target: '_blank', rel: 'noopener', textContent: 'WhatsApp' }));
   }
   if (editar) row.append(el('button', { className: 'sec', textContent: 'Editar', onclick: () => abrirForm(d) }));
+  if (editar && d.aviso) row.append(el('button', { className: 'sec', textContent: 'Marcar como visto', onclick: () => { const v = { ...d }; delete v.aviso; salvarItem(v); } }));
   c.append(row);
   return c;
 }
@@ -70,8 +72,10 @@ function consultar() {
 /* ---------- Distribuidores ---------- */
 function listar() {
   const q = norm($('filtro').value), ds = ativos();
+  const novos = ds.filter(d => d.aviso).length;
   $('total').textContent = ds.length + (ds.length === 1 ? ' cadastrado' : ' cadastrados');
-  $('itens').replaceChildren(...ds.filter(d => norm(d.nome).includes(q)).map(d => cartao(d, true)));
+  $('nLista').textContent = 'Distribuidores' + (novos ? ` (${novos} ${novos === 1 ? 'aviso' : 'avisos'})` : '');
+  $('itens').replaceChildren(...ds.filter(d => norm(d.nome).includes(q)).sort((a, b) => !!b.aviso - !!a.aviso).map(d => cartao(d, true)));
 }
 const desenhar = () => { consultar(); listar(); };
 
@@ -176,6 +180,13 @@ $('nLista').onclick = () => aba('lista');
 $('busca').oninput = consultar;
 $('filtro').oninput = listar;
 $('bNovo').onclick = () => abrirForm();
+$('bLink').onclick = async () => {
+  const link = new URL('formulario.html', location.href).href;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Cidades que você atende', url: link });
+    else { await navigator.clipboard.writeText(link); $('bLink').textContent = 'Link copiado!'; setTimeout(() => $('bLink').textContent = 'Link do formulário', 2500); }
+  } catch { /* compartilhamento cancelado */ }
+};
 $('bAdd').onclick = incluirCidades;
 $('fCidade').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); incluirCidades(); } };
 $('fUF').append(...UFS.map(u => el('option', { textContent: u })));

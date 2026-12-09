@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>Cidades que você atende</title>
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f6f3;--card:#fff;--tx:#1b241d;--mut:#5c685f;--ln:#d5dcd6;--ac:#14532d;--chip:#e3eee6;--red:#b3261e}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,sans-serif}
+header{background:var(--ac);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+header h1{font-size:19px;margin:0}
+main{max-width:600px;margin:0 auto;padding:16px 16px 40px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:16px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:12px 16px;background:var(--ac);color:#fff;cursor:pointer}
+button.sec{background:var(--chip);color:var(--ac)}
+button:disabled{opacity:.6}
+button:focus-visible{outline:3px solid #65a67c;outline-offset:2px}
+input{font:inherit;width:100%;padding:11px;border:1px solid #89958c;border-radius:8px;background:#fff;color:var(--tx)}
+select{font:inherit;padding:11px;border:1px solid #89958c;border-radius:8px;background:#fff;color:var(--tx)}
+label{display:block;font-weight:600;margin:16px 0 4px}
+.mut{color:var(--mut);font-size:14px}
+.linha{display:flex;gap:8px}.linha select{width:84px;flex:none}.linha input{min-width:0}
+.chip{display:inline-flex;align-items:center;background:var(--chip);border-radius:8px;padding-left:10px;margin:6px 6px 0 0;font-size:14px}
+.chip button{background:none;color:var(--tx);padding:8px 10px}
+.botoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.botoes button{flex:1 1 200px}
+.erro{color:var(--red);font-size:14px;margin:6px 0 0;min-height:1.2em}
+.ok h2{margin:0 0 8px;color:var(--ac)}
+</style>
+</head>
+<body>
+<header><h1>Cidades que você atende</h1></header>
+<main>
+  <p id="carregando" class="mut">Carregando…</p>
+  <form id="form" class="card" hidden>
+    <p id="intro" style="margin-top:0">Preencha com as cidades onde sua empresa entrega.</p>
+    <label for="fNome">Nome ou razão social</label><input id="fNome" required maxlength="120" autocomplete="organization">
+    <label for="fTel">WhatsApp com DDD (opcional)</label><input id="fTel" type="tel" maxlength="25" autocomplete="tel">
+    <label for="fCidade">Estado e cidades que atende</label>
+    <div class="linha"><select id="fUF" aria-label="Estado"></select><input id="fCidade" list="dl" autocomplete="off" placeholder="Ex.: Florianópolis, São José"><button type="button" class="sec" id="bAdd">Incluir</button></div>
+    <datalist id="dl"></datalist>
+    <div class="mut">Pode colar várias separadas por vírgula. Para outro estado, troque o estado e inclua as cidades dele.</div>
+    <p class="erro" id="fErro" role="alert"></p>
+    <div id="chips"></div>
+    <div class="botoes"><button id="bEnviar">Enviar</button><button type="button" class="sec" id="bZap">Enviar e avisar no WhatsApp</button></div>
+  </form>
+  <div id="pronto" class="card ok" hidden>
+    <h2>Cadastro enviado!</h2>
+    <p>Use o mesmo link caso queira alterar/acrescentar mais cidades.</p>
+    <button class="sec" id="bVoltar">Ver ou alterar meu cadastro</button>
+  </div>
+</main>
+<script>
+'use strict';
+const API = location.hostname === 'localhost' ? '/api'
+  : 'https://script.google.com/macros/s/AKfycbz7YIFaw0sMZ-Yrwdep45e5dnTzPMtfUlcsYZLEFPUbqNvbvkhP5fS8ZwuxCzl3XTII/exec';
+const ZAP_EMPRESA = '554834784978';
+const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+const $ = id => document.getElementById(id);
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const nomeCidade = c => c.slice(0, -3);
+let municipios = [], cidades = [];
+
+// O aparelho guarda um código só dele: é assim que o mesmo link reabre o próprio cadastro.
+let token = localStorage.getItem('qaf_token');
+if (!token) { token = crypto.randomUUID(); localStorage.setItem('qaf_token', token); }
+const api = corpo => fetch(API, { method: 'POST', body: JSON.stringify({ token, ...corpo }) }).then(r => r.json());
+
+function chips() {
+  $('chips').replaceChildren(...cidades.map(c => {
+    const x = Object.assign(document.createElement('button'), { type: 'button', textContent: '×', ariaLabel: 'Remover ' + c });
+    x.onclick = () => { cidades = cidades.filter(y => y !== c); chips(); };
+    const s = Object.assign(document.createElement('span'), { className: 'chip' });
+    s.append(c, x);
+    return s;
+  }));
+}
+function sugestoes() {
+  const uf = '/' + $('fUF').value;
+  $('dl').replaceChildren(...municipios.filter(c => c.endsWith(uf)).map(c => Object.assign(document.createElement('option'), { value: nomeCidade(c) })));
+}
+function incluir() {
+  const ruins = [];
+  for (const bruto of $('fCidade').value.split(/[,;\n]+/)) {
+    let t = bruto.trim(), uf = $('fUF').value;
+    if (!t) continue;
+    const m = t.match(/^(.*?)\s*(?:\/|\s-\s)\s*([a-z]{2})$/i);
+    if (m && UFS.includes(m[2].toUpperCase())) { t = m[1]; uf = m[2].toUpperCase(); }
+    let cidade = t + '/' + uf;
+    if (municipios.length) {
+      cidade = municipios.find(x => x.endsWith('/' + uf) && norm(nomeCidade(x)) === norm(t));
+      if (!cidade) { ruins.push(t); continue; }
+    }
+    if (!cidades.includes(cidade)) cidades.push(cidade);
+  }
+  $('fCidade').value = ruins.join(', ');
+  $('fErro').textContent = ruins.length ? `Não encontrei em ${$('fUF').value}: ${ruins.join(', ')}. Confira a escrita e o estado.` : '';
+  chips();
+  return !ruins.length;
+}
+
+async function enviar(avisar) {
+  if (!$('form').reportValidity() || !incluir()) return;
+  if (!cidades.length) { $('fErro').textContent = 'Inclua pelo menos uma cidade.'; return; }
+  const nome = $('fNome').value.trim();
+  // Abre a aba do WhatsApp já no clique, para o celular não bloquear depois do envio.
+  const zap = avisar ? window.open('', '_blank') : null;
+  $('bEnviar').disabled = $('bZap').disabled = true;
+  $('fErro').textContent = '';
+  try {
+    const j = await api({ acao: 'enviar', nome, tel: $('fTel').value.trim(), cidades: [...cidades].sort((a, b) => a.localeCompare(b, 'pt-BR')) });
+    if (!j.ok) throw new Error(j.erro);
+    $('form').hidden = true;
+    $('pronto').hidden = false;
+    if (avisar) {
+      const url = 'https://wa.me/' + ZAP_EMPRESA + '?text=' + encodeURIComponent('Preenchi o formulário de cidades - ' + nome);
+      if (zap) zap.location.href = url; else location.href = url;
+    }
+  } catch (e) {
+    if (zap) zap.close();
+    $('fErro').textContent = 'Não consegui enviar. Confira a internet e tente de novo.';
+  }
+  $('bEnviar').disabled = $('bZap').disabled = false;
+}
+
+$('fUF').append(...UFS.map(u => Object.assign(document.createElement('option'), { textContent: u })));
+$('fUF').value = 'SC';
+$('fUF').onchange = sugestoes;
+$('bAdd').onclick = incluir;
+$('fCidade').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } };
+$('form').onsubmit = e => { e.preventDefault(); enviar(false); };
+$('bZap').onclick = () => enviar(true);
+$('bVoltar').onclick = () => { $('pronto').hidden = true; $('form').hidden = false; $('intro').textContent = 'Este é o seu cadastro. Altere o que precisar e envie de novo.'; };
+
+fetch('https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado')
+  .then(r => r.json()).then(l => { municipios = l.map(m => m['municipio-nome'] + '/' + m['UF-sigla']); sugestoes(); }).catch(() => {});
+api({ acao: 'meu' }).then(j => {
+  if (j.ok && j.item) {
+    $('fNome').value = j.item.nome;
+    $('fTel').value = j.item.tel || '';
+    cidades = j.item.cidades;
+    const uf = (cidades[0] || '').slice(-2);
+    if (UFS.includes(uf)) $('fUF').value = uf;
+    $('intro').textContent = 'Este é o seu cadastro. Altere o que precisar e envie de novo.';
+    chips();
+  }
+}).catch(() => {}).finally(() => { $('carregando').hidden = true; $('form').hidden = false; });
+</script>
+</body>
+</html>

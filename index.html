@@ -28,6 +28,7 @@ input,select,textarea{font:inherit;width:100%;padding:11px;border:1px solid #899
 label{display:block;font-weight:600;margin:14px 0 4px}
 .card{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:14px;margin-top:12px;overflow-wrap:anywhere}
 .card h3{margin:0 0 4px;font-size:17px}
+.selo{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:6px;background:#fdf0c2;color:#6b4e00;font-size:13px;vertical-align:2px}
 .mut{color:var(--mut);font-size:14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .linha{display:flex;gap:8px}.linha select{width:84px;flex:none}.linha input{min-width:0}
@@ -50,7 +51,7 @@ dialog h2{margin:0}
     <div id="resultado" aria-live="polite"></div>
   </section>
   <section id="lista" hidden>
-    <div class="row" style="margin-top:0"><button id="bNovo">Novo distribuidor</button><span id="total" class="mut"></span></div>
+    <div class="row" style="margin-top:0"><button id="bNovo">Novo distribuidor</button><button class="sec" id="bLink">Link do formulário</button><span id="total" class="mut"></span></div>
     <label for="filtro">Procurar pelo nome</label>
     <input id="filtro" type="search" autocomplete="off">
     <div id="itens"></div>
